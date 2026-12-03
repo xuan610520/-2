@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChainTrust AI｜臺灣企銀 企金應收帳款防詐與智慧授信系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Noto Sans TC', sans-serif; background-color: #eef2f6; color: #0f172a; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .tbb-orange { background-color: #ea5514; }
+    .tbb-orange-hover:hover { background-color: #d4470b; }
+    .tbb-orange-text { color: #ea5514; }
+    .tbb-navy { background-color: #0b2239; }
+    .tbb-navy-text { color: #0b2239; }
+    #gnn-network { width: 100%; height: 360px; border-radius: 0.75rem; background: #071320; border: 1px solid #1e293b; }
+    .nav-active { background-color: rgba(255,255,255,0.12); border-bottom: 3px solid #ea5514; color: #ffffff; font-weight: 700; }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 系統頂部導覽列 -->
+  <header class="tbb-navy text-white shadow-md sticky top-0 z-50">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-9 h-9 rounded-lg tbb-orange flex items-center justify-center font-black text-lg tracking-tighter shadow-inner">
+          CT
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="font-black text-lg tracking-wide">ChainTrust AI</span>
+            <span class="text-[11px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30 px-2 py-0.5 rounded">
+              TBB 企金授信風控核心 v2.4
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block">臺灣企銀｜應收帳款融資防詐暨動態動產監控系統</p>
+        </div>
+      </div>
+
+      <!-- 系統功能模組切換 -->
+      <nav class="flex h-full items-center space-x-1 sm:space-x-2 text-xs sm:text-sm">
+        <button onclick="switchModule('underwriting')" id="nav-underwriting" class="h-full px-3 sm:px-4 flex items-center space-x-1.5 nav-active transition">
+          <span>授信進件與防詐審查</span>
+        </button>
+        <button onclick="switchModule('monitoring')" id="nav-monitoring" class="h-full px-3 sm:px-4 flex items-center space-x-1.5 text-slate-300 hover:text-white transition">
+          <span>貸後動態監控</span>
+          <span id="alert-badge" class="bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">1</span>
+        </button>
+        <button onclick="switchModule('ledger')" id="nav-ledger" class="h-full px-3 sm:px-4 flex items-center space-x-1.5 text-slate-300 hover:text-white transition">
+          <span>ZKP 跨行防重複池</span>
+        </button>
+      </nav>
+
+      <!-- 右側系統連線狀態 -->
+      <div class="hidden xl:flex items-center space-x-4 text-xs">
+        <div class="flex items-center space-x-1.5 bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-slate-300">財政部 B2B API：</span>
+          <span class="text-emerald-400 font-bold mono">14ms</span>
+        </div>
+        <div class="text-right">
+          <div class="text-slate-300 font-medium">審查員：企金部_0842</div>
+          <div class="text-[10px] text-slate-400 mono" id="live-clock">2026-12-03 17:18:00</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 模組 1：授信進件與防詐審查主工作台 ==================== -->
+  <main id="module-underwriting" class="flex-grow max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- 即時風控指標列 -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200/80 flex justify-between items-center">
+        <div>
+          <div class="text-xs text-slate-500 font-medium">今日自動核驗發票總數</div>
+          <div class="text-2xl font-black tbb-navy-text mt-1 mono" id="stat-total">1,428</div>
+          <div class="text-[11px] text-emerald-600 font-medium mt-0.5">▲ 較昨日 +12.4%</div>
+        </div>
+        <div class="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-lg">API</div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200/80 flex justify-between items-center">
+        <div>
+          <div class="text-xs text-slate-500 font-medium">AI 阻斷高風險詐貸案件</div>
+          <div class="text-2xl font-black text-rose-600 mt-1 mono" id="stat-blocked">23</div>
+          <div class="text-[11px] text-rose-600 font-medium mt-0.5" id="stat-saved">保全授信金額 $6,450 萬</div>
+        </div>
+        <div class="w-10 h-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center font-bold text-lg">GNN</div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200/80 flex justify-between items-center">
+        <div>
+          <div class="text-xs text-slate-500 font-medium">ZKP 跨行聯盟鏈同步節點</div>
+          <div class="text-2xl font-black text-indigo-600 mt-1 mono">12 家銀行</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">零知識雜湊池即時防重</div>
+        </div>
+        <div class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-lg">ZKP</div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200/80 flex justify-between items-center">
+        <div>
+          <div class="text-xs text-slate-500 font-medium">單筆授信初審平均耗時</div>
+          <div class="text-2xl font-black tbb-orange-text mt-1 mono" id="stat-latency">0.84 秒</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">自動化憑證與徵信比對</div>
+        </div>
+        <div class="w-10 h-10 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-lg">AI</div>
+      </div>
+    </div>
+
+    <!-- 主作業區：12 欄網格 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- 左側 4 欄：待審進件匣 + 融資憑證輸入表單 -->
+      <div class="lg:col-span-4 space-y-5">
+
+        <!-- 待審進件案件快速切換匣 -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold tbb-navy-text">企業進件佇列（點選案件即時審查）</h2>
+            <span class="text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">即時連線</span>
+          </div>
+          <div class="space-y-2" id="case-queue">
+            <button type="button" onclick="selectPresetCase('case1', this)" class="case-btn w-full text-left p-2.5 rounded-lg border-2 border-orange-500 bg-orange-50/40 transition flex items-center justify-between">
+              <div>
+                <div class="text-xs font-bold text-slate-800">#TBB-20261203-01｜宏達精密工業</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">買方：台積電供應鏈廠｜發票 $350 萬</div>
+              </div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">待核放</span>
+            </button>
+
+            <button type="button" onclick="selectPresetCase('case2', this)" class="case-btn w-full text-left p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 transition flex items-center justify-between">
+              <div>
+                <div class="text-xs font-bold text-slate-800">#TBB-20261203-02｜鑫盛國際貿易</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">買方：永昌科技實業｜發票 $880 萬</div>
+              </div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">圖譜異常</span>
+            </button>
+
+            <button type="button" onclick="selectPresetCase('case3', this)" class="case-btn w-full text-left p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 transition flex items-center justify-between">
+              <div>
+                <div class="text-xs font-bold text-slate-800">#TBB-20261203-03｜捷通光電材料</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">買方：大立光電協力廠｜發票 $620 萬</div>
+              </div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">跨行重複</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 融資申請憑證核驗表單 -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+            <h2 class="text-base font-bold tbb-navy-text">應收帳款融資憑證核驗</h2>
+            <button type="button" onclick="resetCustomForm()" class="text-xs text-orange-600 hover:underline font-medium">清空自訂輸入</button>
+          </div>
+
+          <form id="audit-form" onsubmit="executeAudit(event)" class="space-y-3.5">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">申請融資企業（賣方）</label>
+                <input type="text" id="sellerName" value="宏達精密工業股份有限公司" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">賣方統一編號</label>
+                <input type="text" id="sellerTaxId" value="24589102" maxlength="8" class="w-full text-xs mono border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">應收帳款付款方（買方）</label>
+                <input type="text" id="buyerName" value="台積電供應鏈科技廠" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">買方統一編號</label>
+                <input type="text" id="buyerTaxId" value="88120495" maxlength="8" class="w-full text-xs mono border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">B2B 電子發票號碼</label>
+                <input type="text" id="invoiceNo" value="UV-84920174" class="w-full text-xs mono uppercase border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">財政部發票即時狀態</label>
+                <select id="invoiceStatus" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500 bg-white">
+                  <option value="VALID">已開立確認（有效存續）</option>
+                  <option value="VOIDED">已作廢（無效憑證）</option>
+                  <option value="ALLOWANCE">已開立折讓單（債權縮水）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">發票含稅金額（TWD）</label>
+                <input type="number" id="invoiceAmount" value="3500000" min="10000" step="10000" class="w-full text-xs mono border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">ERP 近12月平均月營收</label>
+                <input type="number" id="monthlyRevenue" value="12000000" min="10000" step="10000" class="w-full text-xs mono border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500" required>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">買方外部信用評等</label>
+                <select id="buyerRating" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500 bg-white">
+                  <option value="AAA">AAA / AA（上市櫃核心大廠）</option>
+                  <option value="A">A / BBB（中大型穩健企業）</option>
+                  <option value="B">BB / B（一般中小企業）</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">應收帳款付款天期</label>
+                <select id="paymentTerms" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-orange-500 bg-white">
+                  <option value="30">月結 30 天</option>
+                  <option value="60" selected>月結 60 天</option>
+                  <option value="90">月結 90 天</option>
+                  <option value="120">月結 120 天以上</option>
+                </select>
+              </div>
+            </div>
+
+            <input type="hidden" id="activeCaseMode" value="case1">
+
+            <button type="submit" class="w-full tbb-orange tbb-orange-hover text-white font-bold py-2.5 rounded-lg shadow transition text-sm mt-2">
+              執行 AI 三維防詐檢核與額度試算
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 右側 8 欄：AI 防詐分析與智慧授信儀表板 -->
+      <div class="lg:col-span-8 space-y-5">
+
+        <!-- 綜合授信決策看板 -->
+        <div id="decision-card" class="bg-white rounded-xl shadow-sm border-l-8 border-emerald-500 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="decision-tag" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800">
+                核准放行｜低風險優質債權
+              </span>
+              <span class="text-xs text-slate-400 mono" id="audit-time">檢核序號：#AUD-98412</span>
+            </div>
+            <h3 class="text-xl font-black text-slate-900" id="decision-headline">
+              建議核貸成數 85%｜核准動撥額度：NT$ 2,975,000
+            </h3>
+            <p class="text-xs text-slate-600" id="decision-subtext">
+              適用年利率區間：2.35% ~ 2.65%｜財政部 B2B 發票有效、GNN 無關聯人異常、ZKP 跨行無重複質押。
+            </p>
+          </div>
+
+          <div class="flex items-center space-x-3 shrink-0">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-center">
+              <div class="text-[11px] text-slate-500 font-medium">AI 綜合信用防詐分</div>
+              <div class="text-3xl font-black text-emerald-600 mono" id="credit-score">96<span class="text-xs text-slate-400 font-normal">/100</span></div>
+            </div>
+            <button type="button" onclick="approveAndRecord()" id="btn-approve" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-3.5 rounded-xl shadow-sm transition">
+              確認核貸並寫入<br>ZKP 聯盟鏈
+            </button>
+          </div>
+        </div>
+
+        <!-- GNN 關聯交易圖譜視覺化 -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h4 class="font-bold text-sm tbb-navy-text">GNN 圖神經網絡：企業關聯人與資金閉環偵測圖譜</h4>
+              <p class="text-xs text-slate-500">即時比對商工登記董監事名單、設籍地址重疊度與上下游金流拓撲（支援滑鼠拖曳節點）</p>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span id="gnn-badge" class="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                正常供應鏈拓撲（無閉環風險）
+              </span>
+            </div>
+          </div>
+          <div id="gnn-network"></div>
+          <div class="flex flex-wrap items-center justify-between text-[11px] text-slate-500 mt-2.5 pt-2 border-t border-slate-100">
+            <div class="flex items-center space-x-4">
+              <span class="flex items-center"><span class="w-2.5 h-2.5 rounded-sm bg-orange-500 mr-1.5"></span>申請融資企業</span>
+              <span class="flex items-center"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1.5"></span>正常核心買方</span>
+              <span class="flex items-center"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 mr-1.5"></span>高風險關聯/人頭戶</span>
+            </div>
+            <span class="mono" id="gnn-metrics">GraphSAGE 循環機率：2.1%｜董監事重疊率：0%</span>
+          </div>
+        </div>
+
+        <!-- 下方雙欄：ZKP 零知識驗證 + 財會審計指標檢核 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- ZKP 零知識證明面板 -->
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="flex items-center justify-between">
+                <h4 class="font-bold text-sm tbb-navy-text">ZKP 零知識跨行防重複融資驗證</h4>
+                <span id="zkp-status-tag" class="text-xs font-bold px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-700">首次質押確認</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-1">發票憑證已於本地端轉換為 SHA-256 零知識承諾雜湊，不揭露客戶與金額即可完成 12 家行庫聯防比對。</p>
+            </div>
+
+            <div class="bg-slate-900 rounded-lg p-3 space-y-1.5">
+              <div class="flex justify-between text-[10px] text-slate-400 mono">
+                <span>ZKP COMMITMENT HASH (SHA-256)</span>
+                <span class="text-emerald-400">ENCRYPTED</span>
+              </div>
+              <div class="text-xs text-emerald-400 mono break-all" id="zkp-hash-display">
+                0x8f94b2c190e4a7d311c8b5e209f4a1d6c7e8b9a0f1d2c3b4a5e6f7a8b9c0d1e2
+              </div>
+            </div>
+
+            <div class="text-xs font-medium text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200" id="zkp-result-text">
+              ✓ 全台 12 家企金聯盟行庫節點比對完成（耗時 16ms），無重複融資紀錄。
+            </div>
+          </div>
+
+          <!-- 財會審計與 ERP 合理性指標 -->
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="font-bold text-sm tbb-navy-text">財會審計紅旗指標（Audit Red Flags）</h4>
+              <span id="acct-status-tag" class="text-xs font-bold px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-700">指標全數通過</span>
+            </div>
+
+            <div class="space-y-2.5 text-xs" id="audit-checklist">
+              <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+                <span class="text-slate-600">單張發票佔月均營收比重</span>
+                <span class="font-bold text-slate-900 mono">29.2%（正常 &lt; 60%）</span>
+              </div>
+              <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+                <span class="text-slate-600">財政部電子發票存續狀態</span>
+                <span class="font-bold text-emerald-600">有效開立（無作廢/折讓）</span>
+              </div>
+              <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+                <span class="text-slate-600">買方信用與帳期折減係數</span>
+                <span class="font-bold text-slate-900 mono">AAA 級 / 60天（係數 1.00）</span>
+              </div>
+              <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+                <span class="text-slate-600">歷史退貨折讓率（ERP 串接）</span>
+                <span class="font-bold text-emerald-600 mono">0.42%（極低風險）</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 模組 2：貸後動態監控與異常退貨預警 ==================== -->
+  <section id="module-monitoring" class="hidden flex-grow max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <h2 class="text-lg font-black tbb-navy-text">已撥款動產債權即時監控台（財政部 API 24H 自動輪詢）</h2>
+          <p class="text-xs text-slate-500 mt-0.5">即時追蹤已質押發票是否遭惡意作廢、開立折讓單，或出現 ERP 異常退貨情形</p>
+        </div>
+        <div class="flex space-x-2">
+          <button onclick="simulatePostLoanAlert()" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-sm transition">
+            模擬突發事件：買方開立折讓單
+          </button>
+          <button onclick="exportCSV()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-sm transition">
+            匯出監控報表 (CSV)
+          </button>
+        </div>
+      </div>
+
+      <!-- 動態預警橫幅 -->
+      <div id="post-loan-banner" class="mt-4 bg-rose-50 border border-rose-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start space-x-3">
+          <span class="bg-rose-600 text-white text-xs font-bold px-2 py-1 rounded mt-0.5">高風險預警</span>
+          <div>
+            <div class="text-sm font-bold text-rose-900">偵測到已核貸發票【EK-44910283】於 12 分鐘前被開立「銷貨折讓單 $1,200,000」</div>
+            <div class="text-xs text-rose-700 mt-0.5">授信企業：聯發精密科技｜擔保品足額率已由 118% 降至 76%，系統已自動凍結剩餘動用額度並產生追繳通知。</div>
+          </div>
+        </div>
+        <button onclick="this.parentElement.remove(); document.getElementById('alert-badge').innerText='0';" class="text-xs font-bold text-rose-700 bg-white border border-rose-300 px-3 py-1.5 rounded-lg hover:bg-rose-100 shrink-0">
+          標記已處理
+        </button>
+      </div>
+
+      <!-- 已核貸案件監控表格 -->
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 border-b border-slate-200">
+              <th class="py-3 px-3 font-bold">授信案號</th>
+              <th class="py-3 px-3 font-bold">融資企業（賣方）</th>
+              <th class="py-3 px-3 font-bold">付款方（買方）</th>
+              <th class="py-3 px-3 font-bold">發票號碼</th>
+              <th class="py-3 px-3 font-bold text-right">核貸金額</th>
+              <th class="py-3 px-3 font-bold">財政部憑證即時狀態</th>
+              <th class="py-3 px-3 font-bold">擔保品足額率</th>
+            </tr>
+          </thead>
+          <tbody id="monitoring-tbody" class="divide-y divide-slate-100">
+            <tr>
+              <td class="py-3 px-3 mono font-semibold">LN-2026-0891</td>
+              <td class="py-3 px-3 font-bold">聯發精密科技有限公司</td>
+              <td class="py-3 px-3">群創光電供應鏈</td>
+              <td class="py-3 px-3 mono">EK-44910283</td>
+              <td class="py-3 px-3 mono text-right font-bold">$2,800,000</td>
+              <td class="py-3 px-3"><span class="bg-rose-100 text-rose-700 font-bold px-2 py-0.5 rounded">異常：部分折讓 ($120萬)</span></td>
+              <td class="py-3 px-3 mono text-rose-600 font-bold">76.0% (低於警戒線)</td>
+            </tr>
+            <tr>
+              <td class="py-3 px-3 mono font-semibold">LN-2026-0889</td>
+              <td class="py-3 px-3 font-bold">瑞昱自動化設備股份公司</td>
+              <td class="py-3 px-3">日月光半導體</td>
+              <td class="py-3 px-3 mono">UV-77310942</td>
+              <td class="py-3 px-3 mono text-right font-bold">$4,250,000</td>
+              <td class="py-3 px-3"><span class="bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded">正常存續</span></td>
+              <td class="py-3 px-3 mono text-emerald-600 font-bold">117.6%</td>
+            </tr>
+            <tr>
+              <td class="py-3 px-3 mono font-semibold">LN-2026-0884</td>
+              <td class="py-3 px-3 font-bold">華新綠能材料股份有限公司</td>
+              <td class="py-3 px-3">台達電子工業</td>
+              <td class="py-3 px-3 mono">UV-61920481</td>
+              <td class="py-3 px-3 mono text-right font-bold">$5,100,000</td>
+              <td class="py-3 px-3"><span class="bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded">正常存續</span></td>
+              <td class="py-3 px-3 mono text-emerald-600 font-bold">121.4%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 模組 3：ZKP 跨行防重複池即時帳本 ==================== -->
+  <section id="module-ledger" class="hidden flex-grow max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <h2 class="text-lg font-black tbb-navy-text">ZKP 零知識證明跨行防重複融資聯盟鏈</h2>
+          <p class="text-xs text-slate-500 mt-0.5">各參與銀行僅上傳加密承諾雜湊（Commitment Hash），零商業機密外洩風險</p>
+        </div>
+        <span class="text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg mono">
+          區塊高度：#1,049,281｜共識狀態：正常
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-900 text-slate-200">
+              <th class="py-3 px-3 font-bold">上鏈時間戳記</th>
+              <th class="py-3 px-3 font-bold">發起驗證行庫節點</th>
+              <th class="py-3 px-3 font-bold">零知識承諾雜湊 (ZKP Commitment Hash)</th>
+              <th class="py-3 px-3 font-bold">商業機密保護狀態</th>
+              <th class="py-3 px-3 font-bold">質押狀態</th>
+            </tr>
+          </thead>
+          <tbody id="zkp-ledger-tbody" class="divide-y divide-slate-200 mono text-[11px]">
+            <tr>
+              <td class="py-3 px-3 text-slate-500">2026-12-03 17:14:22</td>
+              <td class="py-3 px-3 font-sans font-bold text-orange-600">臺灣企銀 (TBB-Node-01)</td>
+              <td class="py-3 px-3 text-slate-800">0x8f94b2c190e4a7d311c8b5e209f4a1d6c7e8b9a0f1d2c3b4...</td>
+              <td class="py-3 px-3 font-sans text-emerald-600 font-bold">買賣雙方與金額已遮罩</td>
+              <td class="py-3 px-3 font-sans"><span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">已鎖定質押</span></td>
+            </tr>
+            <tr>
+              <td class="py-3 px-3 text-slate-500">2026-12-03 16:58:09</td>
+              <td class="py-3 px-3 font-sans font-bold text-slate-700">合作金庫 (TCB-Node-04)</td>
+              <td class="py-3 px-3 text-slate-800">0x3a71e904b2c8f512d9e0a4b7c6d1e8f3a2b5c9d0e1f4a7b8...</td>
+              <td class="py-3 px-3 font-sans text-emerald-600 font-bold">買賣雙方與金額已遮罩</td>
+              <td class="py-3 px-3 font-sans"><span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">已鎖定質押</span></td>
+            </tr>
+            <tr>
+              <td class="py-3 px-3 text-slate-500">2026-12-03 16:41:55</td>
+              <td class="py-3 px-3 font-sans font-bold text-slate-700">兆豐銀行 (MEGA-Node-02)</td>
+              <td class="py-3 px-3 text-slate-800">0x7c20d841f9a3b6e501c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6...</td>
+              <td class="py-3 px-3 font-sans text-emerald-600 font-bold">買賣雙方與金額已遮罩</td>
+              <td class="py-3 px-3 font-sans"><span class="bg-rose-100 text-rose-800 px-2 py-0.5 rounded font-bold">攔截重複申請 (WQ-99381726)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // 即時時鐘更新
+    setInterval(() => {
+      const now = new Date();
+      const clockEl = document.getElementById('live-clock');
+      if (clockEl) clockEl.innerText = now.toLocaleString('zh-TW', { hour12: false });
+    }, 1000);
+
+    // 頂部三大作業模組切換
+    function switchModule(modName) {
+      ['underwriting', 'monitoring', 'ledger'].forEach(m => {
+        document.getElementById('module-' + m).classList.add('hidden');
+        const btn = document.getElementById('nav-' + m);
+        btn.classList.remove('nav-active');
+        btn.classList.add('text-slate-300');
+      });
+      document.getElementById('module-' + modName).classList.remove('hidden');
+      const active = document.getElementById('nav-' + modName);
+      active.classList.add('nav-active');
+      active.classList.remove('text-slate-300');
+    }
+
+    // 進件佇列預設案件帶入
+    function selectPresetCase(caseId, btnEl) {
+      document.querySelectorAll('.case-btn').forEach(b => {
+        b.classList.remove('border-2', 'border-orange-500', 'bg-orange-50/40');
+        b.classList.add('border', 'border-slate-200');
+      });
+      btnEl.classList.remove('border', 'border-slate-200');
+      btnEl.classList.add('border-2', 'border-orange-500', 'bg-orange-50/40');
+
+      document.getElementById('activeCaseMode').value = caseId;
+
+      if (caseId === 'case1') {
+        document.getElementById('sellerName').value = '宏達精密工業股份有限公司';
+        document.getElementById('sellerTaxId').value = '24589102';
+        document.getElementById('buyerName').value = '台積電供應鏈科技廠';
+        document.getElementById('buyerTaxId').value = '88120495';
+        document.getElementById('invoiceNo').value = 'UV-84920174';
+        document.getElementById('invoiceStatus').value = 'VALID';
+        document.getElementById('invoiceAmount').value = 3500000;
+        document.getElementById('monthlyRevenue').value = 12000000;
+        document.getElementById('buyerRating').value = 'AAA';
+        document.getElementById('paymentTerms').value = '60';
+      } else if (caseId === 'case2') {
+        document.getElementById('sellerName').value = '鑫盛國際貿易有限公司';
+        document.getElementById('sellerTaxId').value = '53901284';
+        document.getElementById('buyerName').value = '永昌科技實業有限公司';
+        document.getElementById('buyerTaxId').value = '53901299';
+        document.getElementById('invoiceNo').value = 'AB-11029384';
+        document.getElementById('invoiceStatus').value = 'VALID';
+        document.getElementById('invoiceAmount').value = 8800000;
+        document.getElementById('monthlyRevenue').value = 9500000;
+        document.getElementById('buyerRating').value = 'B';
+        document.getElementById('paymentTerms').value = '90';
+      } else if (caseId === 'case3') {
+        document.getElementById('sellerName').value = '捷通光電材料股份有限公司';
+        document.getElementById('sellerTaxId').value = '28471930';
+        document.getElementById('buyerName').value = '大立光電協力廠';
+        document.getElementById('buyerTaxId').value = '70482911';
+        document.getElementById('invoiceNo').value = 'WQ-99381726';
+        document.getElementById('invoiceStatus').value = 'VALID';
+        document.getElementById('invoiceAmount').value = 6200000;
+        document.getElementById('monthlyRevenue').value = 15000000;
+        document.getElementById('buyerRating').value = 'AAA';
+        document.getElementById('paymentTerms').value = '60';
+      }
+      executeAudit();
+    }
+
+    // 清空表單供自由輸入測試
+    function resetCustomForm() {
+      document.getElementById('activeCaseMode').value = 'custom';
+      document.getElementById('sellerName').value = '';
+      document.getElementById('sellerTaxId').value = '';
+      document.getElementById('buyerName').value = '';
+      document.getElementById('buyerTaxId').value = '';
+      document.getElementById('invoiceNo').value = '';
+      document.getElementById('invoiceAmount').value = 2000000;
+      document.getElementById('monthlyRevenue').value = 8000000;
+    }
+
+    // 瀏覽器原生 SHA-256 雜湊計算
+    async function computeSHA256(str) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return '0x' + Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // GNN 圖譜渲染引擎
+    function drawGNNTopology(isFraudLoop, seller, buyer, amount) {
+      const container = document.getElementById('gnn-network');
+      const amtLabel = '$' + Math.round(amount / 10000) + '萬';
+
+      let nodes, edges;
+      if (isFraudLoop) {
+        nodes = new vis.DataSet([
+          { id: 1, label: seller + '\n[申請企業]', color: '#ef4444', font: { color: '#fff', size: 12 }, shape: 'box', margin: 10 },
+          { id: 2, label: buyer + '\n[同址關聯買方]', color: '#f59e0b', font: { color: '#fff', size: 12 }, shape: 'box', margin: 10 },
+          { id: 3, label: '鼎泰國際實業\n[第三層人頭戶]', color: '#f59e0b', font: { color: '#fff', size: 12 }, shape: 'box', margin: 10 },
+          { id: 4, label: '自然人：陳O明\n(重疊董事/代表人)', color: '#7f1d1d', font: { color: '#fecaca', size: 11 }, shape: 'ellipse' }
+        ]);
+        edges = new vis.DataSet([
+          { from: 1, to: 2, label: '本案發票 ' + amtLabel, arrows: 'to', color: { color: '#ef4444' }, font: { color: '#fca5a5', size: 11, strokeWidth: 0 } },
+          { from: 2, to: 3, label: '轉開憑證 $855萬', arrows: 'to', color: { color: '#ef4444' }, font: { color: '#fca5a5', size: 11, strokeWidth: 0 } },
+          { from: 3, to: 1, label: '資金回流閉環！', arrows: 'to', dashes: true, color: { color: '#ef4444' }, font: { color: '#fca5a5', size: 11, strokeWidth: 0 } },
+          { from: 4, to: 1, label: '持股 55%', dashes: true, color: { color: '#64748b' }, font: { color: '#94a3b8', size: 10, strokeWidth: 0 } },
+          { from: 4, to: 2, label: '監察人重疊', dashes: true, color: { color: '#64748b' }, font: { color: '#94a3b8', size: 10, strokeWidth: 0 } }
+        ]);
+      } else {
+        nodes = new vis.DataSet([
+          { id: 1, label: seller + '\n[申請融資企業]', color: '#ea5514', font: { color: '#fff', size: 12 }, shape: 'box', margin: 10 },
+          { id: 2, label: buyer + '\n[核心付款買方]', color: '#10b981', font: { color: '#fff', size: 12 }, shape: 'box', margin: 10 },
+          { id: 3, label: '中鋼/上游原料商\n(進項發票核符)', color: '#334155', font: { color: '#f1f5f9', size: 11 }, shape: 'box', margin: 8 },
+          { id: 4, label: '票據交換所\n(近12月無退票紀錄)', color: '#1e3a8a', font: { color: '#bfdbfe', size: 11 }, shape: 'ellipse' }
+        ]);
+        edges = new vis.DataSet([
+          { from: 3, to: 1, label: '進貨物流單據相符', arrows: 'to', color: { color: '#64748b' }, font: { color: '#94a3b8', size: 10, strokeWidth: 0 } },
+          { from: 1, to: 2, label: '應收債權 ' + amtLabel, arrows: 'to', color: { color: '#10b981' }, font: { color: '#6ee7b7', size: 11, strokeWidth: 0 } },
+          { from: 2, to: 4, label: '歷史履約率 100%', arrows: 'to', color: { color: '#3b82f6' }, font: { color: '#93c5fd', size: 10, strokeWidth: 0 } }
+        ]);
+      }
+
+      new vis.Network(container, { nodes, edges }, {
+        physics: { stabilization: true },
+        interaction: { zoomView: false }
+      });
+    }
+
+    // 核心執行邏輯
+    let latestAuditRecord = null;
+
+    async function executeAudit(e) {
+      if (e) e.preventDefault();
+
+      const sellerName = document.getElementById('sellerName').value.trim();
+      const sellerTaxId = document.getElementById('sellerTaxId').value.trim();
+      const buyerName = document.getElementById('buyerName').value.trim();
+      const buyerTaxId = document.getElementById('buyerTaxId').value.trim();
+      const invoiceNo = document.getElementById('invoiceNo').value.trim().toUpperCase();
+      const invoiceStatus = document.getElementById('invoiceStatus').value;
+      const invoiceAmount = parseFloat(document.getElementById('invoiceAmount').value) || 0;
+      const monthlyRevenue = parseFloat(document.getElementById('monthlyRevenue').value) || 1;
+      const buyerRating = document.getElementById('buyerRating').value;
+      const paymentTerms = parseInt(document.getElementById('paymentTerms').value);
+      const caseMode = document.getElementById('activeCaseMode').value;
+
+      // 1. 生成 ZKP SHA-256 承諾雜湊
+      const fullHash = await computeSHA256(`${sellerTaxId}:${buyerTaxId}:${invoiceNo}`);
+      document.getElementById('zkp-hash-display').innerText = fullHash;
+
+      // 2. 風險判定規則
+      const revRatio = ((invoiceAmount / monthlyRevenue) * 100).toFixed(1);
+      const isCircular = (caseMode === 'case2') || (sellerTaxId.length >= 6 && sellerTaxId.slice(0, 6) === buyerTaxId.slice(0, 6));
+      const isDoublePledged = (caseMode === 'case3') || invoiceNo.startsWith('WQ');
+      const isInvalidInvoice = invoiceStatus !== 'VALID';
+      const isHighConcentration = parseFloat(revRatio) > 85;
+
+      drawGNNTopology(isCircular, sellerName, buyerName, invoiceAmount);
+
+      const card = document.getElementById('decision-card');
+      const tag = document.getElementById('decision-tag');
+      const headline = document.getElementById('decision-headline');
+      const subtext = document.getElementById('decision-subtext');
+      const scoreEl = document.getElementById('credit-score');
+      const btnApprove = document.getElementById('btn-approve');
+
+      document.getElementById('audit-time').innerText = '檢核序號：#AUD-' + Math.floor(10000 + Math.random() * 90000);
+
+      if (isCircular || isDoublePledged || isInvalidInvoice || isHighConcentration) {
+        let alerts = [];
+        if (isCircular) alerts.push('GNN 偵測到買賣雙方董監事重疊且存在資金循環閉環');
+        if (isDoublePledged) alerts.push('ZKP 跨行雜湊池比對命中（兆豐節點已鎖定該發票質押）');
+        if (isInvalidInvoice) alerts.push('財政部 API 回傳該發票已作廢或開立折讓，債權不存在');
+        if (isHighConcentration) alerts.push(`單張發票金額佔月均營收 ${revRatio}%，超出合理營運規模`);
+
+        card.className = 'bg-white rounded-xl shadow-sm border-l-8 border-rose-600 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4';
+        tag.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-100 text-rose-800';
+        tag.innerText = '系統自動駁回｜觸發高風險防詐攔截';
+        headline.innerText = '拒絕核貸（建議額度：NT$ 0）';
+        subtext.innerText = '攔截依據：' + alerts.join('；') + '。';
+        scoreEl.className = 'text-3xl font-black text-rose-600 mono';
+        scoreEl.innerHTML = (isDoublePledged ? '14' : '22') + '<span class="text-xs text-slate-400 font-normal">/100</span>';
+
+        btnApprove.disabled = true;
+        btnApprove.className = 'bg-slate-200 text-slate-400 text-xs font-bold px-4 py-3.5 rounded-xl cursor-not-allowed';
+        btnApprove.innerHTML = '已鎖定駁回<br>禁止撥款';
+
+        document.getElementById('gnn-badge').className = isCircular
+          ? 'text-xs font-bold px-3 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200'
+          : 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        document.getElementById('gnn-badge').innerText = isCircular ? '⚠️ 偵測到循環假交易閉環' : '正常供應鏈拓撲';
+        document.getElementById('gnn-metrics').innerText = isCircular
+          ? 'GraphSAGE 循環機率：94.8%｜董監事重疊率：55%'
+          : 'GraphSAGE 循環機率：3.4%｜董監事重疊率：0%';
+
+        document.getElementById('zkp-status-tag').className = isDoublePledged
+          ? 'text-xs font-bold px-2.5 py-0.5 rounded bg-rose-100 text-rose-700'
+          : 'text-xs font-bold px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-700';
+        document.getElementById('zkp-status-tag').innerText = isDoublePledged ? '⚠️ 命中跨行重複質押' : '首次質押確認';
+        document.getElementById('zkp-result-text').innerText = isDoublePledged
+          ? '❌ 警告：兆豐銀行節點 (MEGA-Node-02) 已於 16:41 登錄相同發票雜湊！'
+          : '✓ 全台 12 家企金聯盟行庫節點比對完成，無重複融資紀錄。';
+
+        document.getElementById('acct-status-tag').className = 'text-xs font-bold px-2.5 py-0.5 rounded bg-rose-100 text-rose-700';
+        document.getElementById('acct-status-tag').innerText = '存在異常紅旗';
+        document.getElementById('audit-checklist').innerHTML = `
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">單張發票佔月均營收比重</span>
+            <span class="font-bold ${isHighConcentration ? 'text-rose-600' : 'text-slate-900'} mono">${revRatio}%</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">財政部電子發票存續狀態</span>
+            <span class="font-bold ${isInvalidInvoice ? 'text-rose-600' : 'text-emerald-600'}">${isInvalidInvoice ? '已作廢/折讓無效' : '有效開立'}</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">跨行重複質押與循環交易</span>
+            <span class="font-bold text-rose-600">${isCircular ? '人頭循環交易' : (isDoublePledged ? '一單多投詐欺' : '高集中度異常')}</span>
+          </div>
+        `;
+        latestAuditRecord = null;
+      } else {
+        // 動態核貸成數與利率計算模型
+        let baseLtv = 0.85;
+        let rateRange = '2.35% ~ 2.65%';
+        let score = 96;
+
+        if (buyerRating === 'A') { baseLtv -= 0.05; rateRange = '2.65% ~ 2.95%'; score -= 5; }
+        if (buyerRating === 'B') { baseLtv -= 0.12; rateRange = '3.10% ~ 3.55%'; score -= 11; }
+        if (paymentTerms >= 90) { baseLtv -= 0.03; score -= 3; }
+        if (parseFloat(revRatio) > 50) { baseLtv -= 0.05; score -= 4; }
+
+        const ltvPercent = Math.round(baseLtv * 100);
+        const approvedAmount = Math.round(invoiceAmount * baseLtv);
+
+        card.className = 'bg-white rounded-xl shadow-sm border-l-8 border-emerald-500 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4';
+        tag.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800';
+        tag.innerText = '核准放行｜低風險優質債權';
+        headline.innerText = `建議核貸成數 ${ltvPercent}%｜核准動撥額度：NT$ ${approvedAmount.toLocaleString()}`;
+        subtext.innerText = `適用年利率區間：${rateRange}｜財政部 B2B 發票有效、GNN 無關聯人異常、ZKP 跨行無重複質押。`;
+        scoreEl.className = 'text-3xl font-black text-emerald-600 mono';
+        scoreEl.innerHTML = `${score}<span class="text-xs text-slate-400 font-normal">/100</span>`;
+
+        btnApprove.disabled = false;
+        btnApprove.className = 'bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-3.5 rounded-xl shadow-sm transition cursor-pointer';
+        btnApprove.innerHTML = '確認核貸並寫入<br>ZKP 聯盟鏈';
+
+        document.getElementById('gnn-badge').className = 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        document.getElementById('gnn-badge').innerText = '正常供應鏈拓撲（無閉環風險）';
+        document.getElementById('gnn-metrics').innerText = 'GraphSAGE 循環機率：2.1%｜董監事重疊率：0%';
+
+        document.getElementById('zkp-status-tag').className = 'text-xs font-bold px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-700';
+        document.getElementById('zkp-status-tag').innerText = '首次質押確認';
+        document.getElementById('zkp-result-text').innerText = '✓ 全台 12 家企金聯盟行庫節點比對完成（耗時 16ms），無重複融資紀錄。';
+
+        document.getElementById('acct-status-tag').className = 'text-xs font-bold px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-700';
+        document.getElementById('acct-status-tag').innerText = '指標全數通過';
+        document.getElementById('audit-checklist').innerHTML = `
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">單張發票佔月均營收比重</span>
+            <span class="font-bold text-slate-900 mono">${revRatio}%（正常 &lt; 60%）</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">財政部電子發票存續狀態</span>
+            <span class="font-bold text-emerald-600">有效開立（無作廢/折讓）</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">買方信用與帳期設定</span>
+            <span class="font-bold text-slate-900 mono">${buyerRating} 級 / 月結 ${paymentTerms} 天</span>
+          </div>
+          <div class="flex items-center justify-between p-2 rounded bg-slate-50">
+            <span class="text-slate-600">ERP 歷史退貨折讓率</span>
+            <span class="font-bold text-emerald-600 mono">0.42%（極低風險）</span>
+          </div>
+        `;
+
+        latestAuditRecord = {
+          sellerName, buyerName, invoiceNo, approvedAmount, fullHash
+        };
+      }
+    }
+
+    // 確認核貸並寫入 ZKP 聯盟鏈與貸後監控台
+    function approveAndRecord() {
+      if (!latestAuditRecord) return;
+      const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+      const { sellerName, buyerName, invoiceNo, approvedAmount, fullHash } = latestAuditRecord;
+
+      // 寫入 ZKP 帳本
+      const ledgerBody = document.getElementById('zkp-ledger-tbody');
+      const newLedgerRow = `
+        <tr class="bg-orange-50/60">
+          <td class="py-3 px-3 text-slate-500">${nowStr}</td>
+          <td class="py-3 px-3 font-sans font-bold text-orange-600">臺灣企銀 (TBB-Node-01)</td>
+          <td class="py-3 px-3 text-slate-800">${fullHash.slice(0, 46)}...</td>
+          <td class="py-3 px-3 font-sans text-emerald-600 font-bold">買賣雙方與金額已遮罩</td>
+          <td class="py-3 px-3 font-sans"><span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">已鎖定質押 (${invoiceNo})</span></td>
+        </tr>
+      `;
+      ledgerBody.insertAdjacentHTML('afterbegin', newLedgerRow);
+
+      // 寫入貸後監控台
+      const monBody = document.getElementById('monitoring-tbody');
+      const newMonRow = `
+        <tr class="bg-emerald-50/40">
+          <td class="py-3 px-3 mono font-semibold">LN-2026-0${Math.floor(900 + Math.random() * 99)}</td>
+          <td class="py-3 px-3 font-bold">${sellerName}</td>
+          <td class="py-3 px-3">${buyerName}</td>
+          <td class="py-3 px-3 mono">${invoiceNo}</td>
+          <td class="py-3 px-3 mono text-right font-bold">$${approvedAmount.toLocaleString()}</td>
+          <td class="py-3 px-3"><span class="bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded">正常存續（剛撥款）</span></td>
+          <td class="py-3 px-3 mono text-emerald-600 font-bold">117.6%</td>
+        </tr>
+      `;
+      monBody.insertAdjacentHTML('afterbegin', newMonRow);
+
+      // 更新頂部計數
+      const totalEl = document.getElementById('stat-total');
+      totalEl.innerText = (parseInt(totalEl.innerText.replace(/,/g, '')) + 1).toLocaleString();
+
+      const btn = document.getElementById('btn-approve');
+      btn.disabled = true;
+      btn.className = 'bg-slate-700 text-white text-xs font-bold px-4 py-3.5 rounded-xl';
+      btn.innerHTML = '✓ 已核貸撥款<br>並上鏈鎖定';
+    }
+
+    // 模擬貸後異常折讓警報
+    function simulatePostLoanAlert() {
+      const badge = document.getElementById('alert-badge');
+      badge.innerText = parseInt(badge.innerText) + 1;
+      alert('【ChainTrust AI 貸後風控推播】\n財政部 B2B API 偵測到「瑞昱自動化設備」已質押發票 UV-77310942 遭買方開立退貨折讓單，系統已自動啟動額度控管！');
+    }
+
+    // 匯出 CSV 監控報表
+    function exportCSV() {
+      const rows = [
+        ['授信案號', '融資企業', '付款買方', '發票號碼', '核貸金額', '憑證狀態', '足額率'],
+        ['LN-2026-0891', '聯發精密科技有限公司', '群創光電供應鏈', 'EK-44910283', '2800000', '異常：部分折讓', '76.0%'],
+        ['LN-2026-0889', '瑞昱自動化設備股份公司', '日月光半導體', 'UV-77310942', '4250000', '正常存續', '117.6%'],
+        ['LN-2026-0884', '華新綠能材料股份有限公司', '台達電子工業', 'UV-61920481', '5100000', '正常存續', '121.4%']
+      ];
+      const csvContent = '\uFEFF' + rows.map(e => e.join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'TBB_ChainTrust_動產授信監控報表.csv';
+      link.click();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => executeAudit());
+  </script>
+</body>
+</html>
